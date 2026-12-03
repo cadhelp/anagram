@@ -8,6 +8,10 @@
   import { useNostrStore } from '#src/stores/nostrStore.svelte.ts';
   import { NostrPrivateKeySigner, nip19 } from '#src/lib/nostr/client.ts';
   import { AUTH_METHOD_STORAGE_KEY, PRIVATE_KEY_STORAGE_KEY } from '#src/stores/nostr/constants.ts';
+  import {
+    isElectronSecurePrivateKeyStorageAvailable,
+    readElectronSecurePrivateKeyHex,
+  } from '#src/services/electronSecurePrivateKeyStorage.ts';
   import { useRelayStore } from '#src/stores/relayStore.ts';
   import { contactsService } from '#src/services/contactsService.ts';
   import { createEmptyContactProfileForm } from '#src/types/contactProfile.ts';
@@ -34,7 +38,8 @@
     qr = '';
   let shareDialog: HTMLDialogElement;
   let localKeyAvailable = false,
-    copyingPrivateKey = false;
+    copyingPrivateKey = false,
+    shownPrivateKey = '';
   const fields = [
     ['name', 'common.name'],
     ['about', 'common.about'],
@@ -121,7 +126,9 @@
     error = '';
     notice = '';
     try {
-      const stored = localStorage.getItem(PRIVATE_KEY_STORAGE_KEY)?.trim();
+      let stored = localStorage.getItem(PRIVATE_KEY_STORAGE_KEY)?.trim();
+      if (!stored && isElectronSecurePrivateKeyStorageAvailable())
+        stored = (await readElectronSecurePrivateKeyHex()) ?? undefined;
       if (!stored || localStorage.getItem(AUTH_METHOD_STORAGE_KEY) !== 'nsec') {
         error = 'No private key is stored locally for this account.';
         return;
@@ -131,7 +138,8 @@
         error = 'The stored private key does not match this account.';
         return;
       }
-      await navigator.clipboard.writeText(nip19.nsecEncode(signer.secretKey));
+      shownPrivateKey = nip19.nsecEncode(signer.secretKey);
+      await navigator.clipboard.writeText(shownPrivateKey);
       notice = 'Private key copied.';
     } catch {
       error = 'Could not copy the private key.';
@@ -143,7 +151,8 @@
     mounted = true;
     localKeyAvailable =
       localStorage.getItem(AUTH_METHOD_STORAGE_KEY) === 'nsec' &&
-      Object.hasOwn(localStorage, PRIVATE_KEY_STORAGE_KEY);
+      (Object.hasOwn(localStorage, PRIVATE_KEY_STORAGE_KEY) ||
+        isElectronSecurePrivateKeyStorageAvailable());
   });
 </script>
 
@@ -178,6 +187,7 @@
         >Copy private key</button
       >
     </div>
+    {#if shownPrivateKey}<div class="settings-key" style="user-select: text">{shownPrivateKey}</div>{/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}{#if notice}<p role="status">
       {notice}
